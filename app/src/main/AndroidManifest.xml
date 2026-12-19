@@ -28,5 +28,10 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="সেটিংস" />
+
+        <activity
+            android:name=".LoginActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>
