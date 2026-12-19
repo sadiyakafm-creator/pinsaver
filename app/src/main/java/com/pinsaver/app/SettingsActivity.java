@@ -3,6 +3,8 @@ package com.pinsaver.app;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
@@ -21,20 +23,23 @@ public class SettingsActivity extends Activity {
     private static final int PICK = 11;
 
     private SharedPreferences sp;
-    private LinearLayout root;
+    private boolean d;
+    private LinearLayout content;
     private RadioGroup themeG, qualityG, speedG;
     private EditText countBox, folderBox, minBox;
     private TextView pathText;
 
-    private int dp(int v) {
-        return (int) (v * getResources().getDisplayMetrics().density);
+    private LinearLayout section(String title) {
+        LinearLayout c = Ui.card(this, d);
+        c.addView(Ui.text(this, title, 15, Ui.accentText(d), true),
+                Ui.lp(this, Ui.WRAP, Ui.WRAP, 0, 0, 0, 6));
+        content.addView(c, Ui.lp(this, Ui.MATCH, Ui.WRAP, 12, 12, 12, 0));
+        return c;
     }
 
-    private TextView label(String t) {
-        TextView tv = new TextView(this);
-        tv.setText(t);
-        tv.setTextSize(16);
-        tv.setPadding(0, dp(18), 0, dp(4));
+    private TextView small(String t) {
+        TextView tv = Ui.text(this, t, 13, Ui.sub(d), false);
+        tv.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
         return tv;
     }
 
@@ -45,6 +50,8 @@ public class SettingsActivity extends Activity {
             RadioButton rb = new RadioButton(this);
             rb.setId(i + 1);
             rb.setText(names[i]);
+            rb.setTextColor(Ui.text(d));
+            rb.setButtonTintList(ColorStateList.valueOf(Ui.ACCENT));
             g.addView(rb);
         }
         g.check(checked + 1);
@@ -70,37 +77,61 @@ public class SettingsActivity extends Activity {
         sp = getSharedPreferences("pinsaver", MODE_PRIVATE);
         setTheme(MainActivity.themeFor(sp.getInt("theme", 0)));
         super.onCreate(b);
-        setTitle("সেটিংস");
+        d = Ui.dark(this, sp);
+        if (getActionBar() != null) getActionBar().hide();
+        getWindow().setStatusBarColor(Ui.ACCENT_DARK);
+
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setBackgroundColor(Ui.bg(d));
+
+        LinearLayout header = Ui.header(this);
+        header.addView(Ui.text(this, "সেটিংস", 20, Color.WHITE, true));
+        TextView back = Ui.pill(this, "← ফিরে যাও");
+        header.addView(back, Ui.lp(this, Ui.WRAP, Ui.WRAP, 0, 12, 0, 0));
+        back.setOnClickListener(v -> finish());
+        outer.addView(header);
 
         ScrollView sv = new ScrollView(this);
-        root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        int p = dp(16);
-        root.setPadding(p, p, p, p);
-        sv.addView(root);
-        setContentView(sv);
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(content);
+        outer.addView(sv, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f));
+        setContentView(outer);
 
-        root.addView(label("থিম"));
+        // থিম
+        LinearLayout c = section("🎨 থিম");
         themeG = group(sp.getInt("theme", 0), "সিস্টেম অনুযায়ী", "লাইট", "ডার্ক");
-        root.addView(themeG);
+        c.addView(themeG);
 
-        root.addView(label("কয়টি ছবি ডাউনলোড হবে (১ থেকে ৩০০)"));
+        // ডাউনলোড
+        c = section("⬇ ডাউনলোড");
+        c.addView(small("কয়টি ছবি ডাউনলোড হবে (১ থেকে ৩০০)"));
         countBox = new EditText(this);
         countBox.setInputType(InputType.TYPE_CLASS_NUMBER);
         countBox.setText(String.valueOf(sp.getInt("count", 50)));
-        root.addView(countBox);
+        Ui.input(this, countBox, d);
+        c.addView(countBox);
+        c.addView(small("ন্যূনতম ছবির সাইজ px (ছোট আইকন বাদ দিতে)"));
+        minBox = new EditText(this);
+        minBox.setInputType(InputType.TYPE_CLASS_NUMBER);
+        minBox.setText(String.valueOf(sp.getInt("minsize", 200)));
+        Ui.input(this, minBox, d);
+        c.addView(minBox);
 
-        root.addView(label("ছবির মান"));
+        // মান
+        c = section("🖼 ছবির মান");
         qualityG = group(sp.getInt("quality", 0), "সর্বোচ্চ (Original)", "মাঝারি (দ্রুত)");
-        root.addView(qualityG);
+        c.addView(qualityG);
 
-        root.addView(label("সেভ লোকেশন"));
-        pathText = new TextView(this);
-        pathText.setText("বর্তমান: " + MainActivity.saveLabel(sp));
-        root.addView(pathText);
+        // সেভ লোকেশন
+        c = section("📁 সেভ লোকেশন");
+        pathText = Ui.text(this, "বর্তমান: " + MainActivity.saveLabel(sp), 14, Ui.text(d), false);
+        c.addView(pathText);
 
         Button pick = new Button(this);
         pick.setText("নিজের ফোল্ডার বাছাই করো");
+        Ui.button(this, pick, true, d);
         pick.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -108,46 +139,39 @@ public class SettingsActivity extends Activity {
                     | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
             startActivityForResult(i, PICK);
         });
-        root.addView(pick);
+        c.addView(pick, Ui.lp(this, Ui.MATCH, Ui.WRAP, 0, 10, 0, 0));
 
         Button reset = new Button(this);
         reset.setText("ডিফল্ট ফোল্ডারে ফিরে যাও");
+        Ui.button(this, reset, false, d);
         reset.setOnClickListener(v -> {
             sp.edit().remove("treeUri").apply();
             pathText.setText("বর্তমান: " + MainActivity.saveLabel(sp));
         });
-        root.addView(reset);
+        c.addView(reset, Ui.lp(this, Ui.MATCH, Ui.WRAP, 0, 8, 0, 0));
 
-        root.addView(label("ডিফল্ট ফোল্ডারের নাম (Pictures-এর ভেতরে, ইংরেজিতে)"));
+        c.addView(small("ডিফল্ট ফোল্ডারের নাম (Pictures-এর ভেতরে, ইংরেজিতে)"));
         folderBox = new EditText(this);
         folderBox.setSingleLine(true);
         folderBox.setText(sp.getString("folder", "SadiyaWallpapers"));
-        root.addView(folderBox);
+        Ui.input(this, folderBox, d);
+        c.addView(folderBox);
 
-        root.addView(label("ন্যূনতম ছবির সাইজ px (ছোট আইকন বাদ দিতে)"));
-        minBox = new EditText(this);
-        minBox.setInputType(InputType.TYPE_CLASS_NUMBER);
-        minBox.setText(String.valueOf(sp.getInt("minsize", 200)));
-        root.addView(minBox);
-
-        root.addView(label("স্ক্রল গতি"));
+        // গতি
+        c = section("⏱ স্ক্রল গতি");
         speedG = group(sp.getInt("speed", 1), "দ্রুত", "স্বাভাবিক", "ধীর (নেট স্লো হলে)");
-        root.addView(speedG);
+        c.addView(speedG);
 
+        // সেভ বাটন
         Button save = new Button(this);
-        save.setText("সেভ করো");
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(24);
-        root.addView(save, lp);
+        save.setText("✓ সেভ করো");
+        Ui.button(this, save, true, d);
+        content.addView(save, Ui.lp(this, Ui.MATCH, Ui.WRAP, 12, 16, 12, 0));
 
-        TextView foot = new TextView(this);
-        foot.setText("Created by Sadiya");
-        foot.setTextSize(12);
+        TextView foot = Ui.text(this, "Created by Sadiya ♥", 12, Ui.sub(d), false);
         foot.setGravity(Gravity.CENTER);
-        foot.setPadding(0, dp(24), 0, dp(8));
-        root.addView(foot);
+        foot.setPadding(0, Ui.dp(this, 20), 0, Ui.dp(this, 24));
+        content.addView(foot);
 
         save.setOnClickListener(v -> {
             String folder = folderBox.getText().toString().trim()
