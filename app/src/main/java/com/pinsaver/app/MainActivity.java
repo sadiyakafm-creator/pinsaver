@@ -9,7 +9,9 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
+import android.view.Gravity;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.webkit.WebSettings;
@@ -47,17 +49,31 @@ public class MainActivity extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
 
     private final LinkedHashSet<String> found = new LinkedHashSet<>();
-    private int target = 50, idle = 0, ticks = 0, delay = 1200, quality = 0;
-    private String folder = "PinSaver";
+    private int target = 50, idle = 0, ticks = 0, delay = 1200, quality = 0, minSize = 200;
+    private String folder = "SadiyaWallpapers";
+    private String treeStr = "";
+    private String pageUrl = "";
     private boolean running = false, scrolling = false;
+
+    private static final String UA =
+            "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36";
 
     private static final Pattern SIZE = Pattern.compile(
             "https://i\\.pinimg\\.com/(236x|474x|564x|736x|originals)/([^\\s\"',)]+)");
 
     private static final String JS =
-            "(function(){var o=[];document.querySelectorAll('img').forEach(function(i){"
-            + "o.push(i.currentSrc||i.src||'');"
-            + "(i.srcset||'').split(',').forEach(function(s){o.push(s.trim().split(' ')[0]);});});"
+            "(function(){var o=[];"
+            + "function abs(u){try{return new URL(u,location.href).href;}catch(e){return '';}}"
+            + "function best(i){var b='',bw=-1;(i.srcset||'').split(',').forEach(function(p){"
+            + "var t=p.trim().split(/\\s+/);if(!t[0])return;var w=0;"
+            + "if(t[1]){w=parseFloat(t[1])||0;if(t[1].slice(-1)=='x')w=w*1000;}"
+            + "if(w>bw){bw=w;b=t[0];}});return abs(b||i.currentSrc||i.src||'');}"
+            + "document.querySelectorAll('img').forEach(function(i){"
+            + "if(!i.complete||i.naturalWidth<1)return;var u=best(i);if(u)o.push([u,i.naturalWidth]);});"
+            + "var m=document.querySelector('meta[property=\"og:image\"]');"
+            + "if(m&&m.content)o.push([abs(m.content),99999]);"
+            + "document.querySelectorAll('a[href]').forEach(function(a){"
+            + "if(/\\.(jpe?g|png|webp|gif)([?#]|$)/i.test(a.href))o.push([a.href,99999]);});"
             + "window.scrollBy(0,1800);return JSON.stringify(o);})()";
 
     static int themeFor(int t) {
@@ -66,8 +82,40 @@ public class MainActivity extends Activity {
         return android.R.style.Theme_DeviceDefault_DayNight;
     }
 
+    static String saveLabel(SharedPreferences sp) {
+        String t = sp.getString("treeUri", "");
+        if (!t.isEmpty()) {
+            String seg = Uri.parse(t).getLastPathSegment();
+            if (seg != null) return seg.replace("primary:", "ফোন/");
+        }
+        return "Pictures/" + sp.getString("folder", "SadiyaWallpapers");
+    }
+
     private int dp(int v) {
         return (int) (v * getResources().getDisplayMetrics().density);
+    }
+
+    private String normalize(String u) {
+        Matcher m = SIZE.matcher(u);
+        if (m.find()) return "https://i.pinimg.com/originals/" + m.group(2);
+        return u;
+    }
+
+    private List<String> candidates(String u) {
+        List<String> c = new ArrayList<>();
+        String pin = "https://i.pinimg.com/originals/";
+        if (u.startsWith(pin)) {
+            if (quality == 0) c.add(u);
+            c.add("https://i.pinimg.com/736x/" + u.substring(pin.length()));
+        } else {
+            if (quality == 0) {
+                String stripped = u.replaceAll(
+                        "-\\d{2,4}x\\d{2,4}(\\.(?:jpe?g|png|webp|gif))(\\?.*)?$", "$1");
+                if (!stripped.equals(u)) c.add(stripped);
+            }
+            c.add(u);
+        }
+        return c;
     }
 
     private final Runnable tick = new Runnable() {
@@ -80,8 +128,13 @@ public class MainActivity extends Activity {
                     JSONArray a = new JSONArray(s);
                     int before = found.size();
                     for (int i = 0; i < a.length(); i++) {
-                        Matcher m = SIZE.matcher(a.getString(i));
-                        if (m.find()) found.add(m.group(2));
+                        JSONArray e = a.getJSONArray(i);
+                        String u = e.getString(0);
+                        int w = e.getInt(1);
+                        if (!u.startsWith("http")) continue;
+                        if (u.toLowerCase().contains(".svg")) continue;
+                        if (w < minSize) continue;
+                        found.add(normalize(u));
                     }
                     idle = (found.size() == before) ? idle + 1 : 0;
                 } catch (Exception ignored) {
@@ -103,7 +156,7 @@ public class MainActivity extends Activity {
         appliedTheme = sp.getInt("theme", 0);
         setTheme(themeFor(appliedTheme));
         super.onCreate(b);
-        setTitle("PinSaver");
+        setTitle("Sadiya's Wallpaper Downloader");
 
         int p = dp(16);
         LinearLayout root = new LinearLayout(this);
@@ -111,12 +164,16 @@ public class MainActivity extends Activity {
         root.setPadding(p, p, p, p);
 
         TextView head = new TextView(this);
-        head.setText("Pinterest ছবি ডাউনলোডার");
+        head.setText("Sadiya's Wallpaper Downloader");
         head.setTextSize(20);
-        head.setPadding(0, 0, 0, dp(8));
+
+        TextView sub = new TextView(this);
+        sub.setText("Pinterest বা যেকোনো ওয়েবসাইটের লিংক দাও");
+        sub.setTextSize(13);
+        sub.setPadding(0, 0, 0, dp(8));
 
         linkBox = new EditText(this);
-        linkBox.setHint("Pinterest Pin লিংক");
+        linkBox.setHint("লিংক এখানে");
         linkBox.setSingleLine(true);
 
         pasteBtn = new Button(this);
@@ -158,7 +215,14 @@ public class MainActivity extends Activity {
             }
         });
 
+        TextView foot = new TextView(this);
+        foot.setText("Created by Sadiya");
+        foot.setTextSize(12);
+        foot.setGravity(Gravity.CENTER);
+        foot.setPadding(0, dp(8), 0, 0);
+
         root.addView(head);
+        root.addView(sub);
         root.addView(row);
         root.addView(startBtn);
         root.addView(info);
@@ -166,6 +230,7 @@ public class MainActivity extends Activity {
         root.addView(status);
         root.addView(web, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(foot);
         setContentView(root);
 
         pasteBtn.setOnClickListener(v -> paste());
@@ -180,11 +245,11 @@ public class MainActivity extends Activity {
             recreate();
             return;
         }
-        String[] q = {"Original (সর্বোচ্চ)", "মাঝারি (736px)"};
+        String[] q = {"সর্বোচ্চ", "মাঝারি"};
         int qi = Math.max(0, Math.min(sp.getInt("quality", 0), 1));
-        info.setText("ছবির সংখ্যা: " + sp.getInt("count", 50)
+        info.setText("ছবি: " + sp.getInt("count", 50)
                 + "  |  মান: " + q[qi]
-                + "  |  ফোল্ডার: Pictures/" + sp.getString("folder", "PinSaver"));
+                + "  |  সেভ: " + saveLabel(sp));
     }
 
     @Override
@@ -232,22 +297,36 @@ public class MainActivity extends Activity {
             status.setText("সঠিক লিংক দাও");
             return;
         }
+        String url = m.group();
+        pageUrl = url;
+
         target = Math.max(1, Math.min(sp.getInt("count", 50), 300));
         quality = sp.getInt("quality", 0);
+        minSize = Math.max(0, sp.getInt("minsize", 200));
         int[] delays = {800, 1200, 2000};
         delay = delays[Math.max(0, Math.min(sp.getInt("speed", 1), 2))];
-        folder = sp.getString("folder", "PinSaver");
+        folder = sp.getString("folder", "SadiyaWallpapers");
+        treeStr = sp.getString("treeUri", "");
 
         found.clear();
         idle = 0;
         ticks = 0;
-        running = true;
+        running = false;
         scrolling = false;
         startBtn.setEnabled(false);
         bar.setMax(target);
         bar.setProgress(0);
+
+        if (url.matches("(?i)^[^?#]+\\.(jpe?g|png|webp|gif)([?#].*)?$")) {
+            found.add(normalize(url));
+            status.setText("সরাসরি ছবির লিংক পাওয়া গেছে");
+            startDownload();
+            return;
+        }
+
+        running = true;
         status.setText("পেজ লোড হচ্ছে...");
-        web.loadUrl(m.group());
+        web.loadUrl(url);
     }
 
     private void startDownload() {
@@ -259,9 +338,9 @@ public class MainActivity extends Activity {
         bar.setMax(Math.max(1, list.size()));
         new Thread(() -> {
             int ok = 0, i = 0;
-            for (String key : list) {
+            for (String u : list) {
                 i++;
-                if (saveImage(key)) ok++;
+                if (saveImage(u, i)) ok++;
                 final int d = i, o = ok, total = list.size();
                 runOnUiThread(() -> {
                     bar.setProgress(d);
@@ -270,45 +349,37 @@ public class MainActivity extends Activity {
             }
             final int fo = ok;
             runOnUiThread(() -> {
-                status.setText("শেষ! " + fo + "টি ছবি Pictures/" + folder + " ফোল্ডারে সেভ হয়েছে");
+                status.setText("শেষ! " + fo + "টি ছবি সেভ হয়েছে: " + saveLabel(sp));
                 startBtn.setEnabled(true);
             });
         }).start();
     }
 
-    private boolean saveImage(String key) {
-        String[] bases = (quality == 1)
-                ? new String[]{"736x"}
-                : new String[]{"originals", "736x"};
-        for (String base : bases) {
+    private boolean saveImage(String u, int index) {
+        for (String cand : candidates(u)) {
             HttpURLConnection c = null;
             try {
-                c = (HttpURLConnection) new URL("https://i.pinimg.com/" + base + "/" + key).openConnection();
-                c.setRequestProperty("User-Agent",
-                        "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");
+                c = (HttpURLConnection) new URL(cand).openConnection();
+                c.setRequestProperty("User-Agent", UA);
+                c.setRequestProperty("Referer", pageUrl);
                 c.setConnectTimeout(15000);
                 c.setReadTimeout(30000);
                 if (c.getResponseCode() != 200) continue;
 
-                String name = key.substring(key.lastIndexOf('/') + 1);
-                String ext = name.contains(".")
-                        ? name.substring(name.lastIndexOf('.') + 1).toLowerCase() : "jpg";
-                String mime = ext.equals("png") ? "image/png"
-                        : ext.equals("webp") ? "image/webp"
-                        : ext.equals("gif") ? "image/gif" : "image/jpeg";
+                String ct = c.getContentType();
+                if (ct == null || !ct.toLowerCase().startsWith("image/")) continue;
+                String mime = ct.split(";")[0].trim().toLowerCase();
+                if (mime.contains("svg")) continue;
 
-                ContentValues cv = new ContentValues();
-                cv.put(MediaStore.Images.Media.DISPLAY_NAME, name);
-                cv.put(MediaStore.Images.Media.MIME_TYPE, mime);
-                cv.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/" + folder);
-                Uri u = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
-                if (u == null) return false;
-
-                try (InputStream in = c.getInputStream();
-                     OutputStream out = getContentResolver().openOutputStream(u)) {
+                String name = makeName(cand, mime, index);
+                OutputStream out = openOut(name, mime);
+                if (out == null) return false;
+                try (InputStream in = c.getInputStream()) {
                     byte[] buf = new byte[16384];
                     int n;
                     while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                } finally {
+                    out.close();
                 }
                 return true;
             } catch (Exception ignored) {
@@ -317,5 +388,34 @@ public class MainActivity extends Activity {
             }
         }
         return false;
+    }
+
+    private String makeName(String url, String mime, int index) {
+        String path = Uri.parse(url).getLastPathSegment();
+        if (path == null || path.isEmpty()) path = "image_" + index;
+        path = path.replaceAll("[^A-Za-z0-9._-]", "_");
+        int dot = path.lastIndexOf('.');
+        String base = dot > 0 ? path.substring(0, dot) : path;
+        if (base.length() > 60) base = base.substring(0, 60);
+        String sub = mime.substring(6);
+        String ext = sub.equals("jpeg") ? "jpg" : sub.replaceAll("[^a-z0-9]", "");
+        if (ext.isEmpty()) ext = "jpg";
+        return base + "." + ext;
+    }
+
+    private OutputStream openOut(String name, String mime) throws Exception {
+        if (!treeStr.isEmpty()) {
+            Uri tree = Uri.parse(treeStr);
+            Uri parent = DocumentsContract.buildDocumentUriUsingTree(
+                    tree, DocumentsContract.getTreeDocumentId(tree));
+            Uri f = DocumentsContract.createDocument(getContentResolver(), parent, mime, name);
+            return f == null ? null : getContentResolver().openOutputStream(f);
+        }
+        ContentValues cv = new ContentValues();
+        cv.put(MediaStore.Images.Media.DISPLAY_NAME, name);
+        cv.put(MediaStore.Images.Media.MIME_TYPE, mime);
+        cv.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/" + folder);
+        Uri u = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+        return u == null ? null : getContentResolver().openOutputStream(u);
     }
 }
