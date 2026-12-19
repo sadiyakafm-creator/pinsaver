@@ -5,6 +5,8 @@ import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -12,13 +14,14 @@ import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.view.Gravity;
-import android.view.Menu;
-import android.view.MenuItem;
-import android.webkit.WebSettings;
+import android.view.ViewOutlineProvider;
+import android.webkit.CookieManager;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -55,9 +58,6 @@ public class MainActivity extends Activity {
     private String pageUrl = "";
     private boolean running = false, scrolling = false;
 
-    private static final String UA =
-            "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36";
-
     private static final Pattern SIZE = Pattern.compile(
             "https://i\\.pinimg\\.com/(236x|474x|564x|736x|originals)/([^\\s\"',)]+)");
 
@@ -92,7 +92,7 @@ public class MainActivity extends Activity {
     }
 
     private int dp(int v) {
-        return (int) (v * getResources().getDisplayMetrics().density);
+        return Ui.dp(this, v);
     }
 
     private String normalize(String u) {
@@ -156,85 +156,109 @@ public class MainActivity extends Activity {
         appliedTheme = sp.getInt("theme", 0);
         setTheme(themeFor(appliedTheme));
         super.onCreate(b);
-        setTitle("Sadiya's Wallpaper Downloader");
+        boolean d = Ui.dark(this, sp);
+        if (getActionBar() != null) getActionBar().hide();
+        getWindow().setStatusBarColor(Ui.ACCENT_DARK);
 
-        int p = dp(16);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(p, p, p, p);
+        root.setBackgroundColor(Ui.bg(d));
 
-        TextView head = new TextView(this);
-        head.setText("Sadiya's Wallpaper Downloader");
-        head.setTextSize(20);
+        // হেডার
+        LinearLayout header = Ui.header(this);
+        header.addView(Ui.text(this, "Sadiya's Wallpaper Downloader", 20, Color.WHITE, true));
+        TextView sub = Ui.text(this, "যেকোনো লিংক থেকে সেরা মানের ছবি ডাউনলোড",
+                13, 0xCCFFFFFF, false);
+        sub.setPadding(0, dp(2), 0, dp(12));
+        header.addView(sub);
 
-        TextView sub = new TextView(this);
-        sub.setText("Pinterest বা যেকোনো ওয়েবসাইটের লিংক দাও");
-        sub.setTextSize(13);
-        sub.setPadding(0, 0, 0, dp(8));
+        LinearLayout pills = new LinearLayout(this);
+        pills.setOrientation(LinearLayout.HORIZONTAL);
+        TextView loginPill = Ui.pill(this, "🔐 লগইন");
+        TextView setPill = Ui.pill(this, "⚙ সেটিংস");
+        pills.addView(loginPill, Ui.lp(this, Ui.WRAP, Ui.WRAP, 0, 0, 8, 0));
+        pills.addView(setPill);
+        header.addView(pills);
+        root.addView(header);
 
+        // লিংক কার্ড
+        LinearLayout c1 = Ui.card(this, d);
         linkBox = new EditText(this);
-        linkBox.setHint("লিংক এখানে");
+        linkBox.setHint("লিংক এখানে পেস্ট করো");
         linkBox.setSingleLine(true);
+        Ui.input(this, linkBox, d);
 
         pasteBtn = new Button(this);
         pasteBtn.setText("পেস্ট");
+        Ui.button(this, pasteBtn, false, d);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.addView(linkBox, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        row.addView(pasteBtn, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(linkBox, new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
+        row.addView(pasteBtn, Ui.lp(this, Ui.WRAP, Ui.WRAP, 8, 0, 0, 0));
+        c1.addView(row);
 
         startBtn = new Button(this);
-        startBtn.setText("ছবি খুঁজে ডাউনলোড করো");
+        startBtn.setText("⬇  ছবি খুঁজে ডাউনলোড করো");
+        Ui.button(this, startBtn, true, d);
+        c1.addView(startBtn, Ui.lp(this, Ui.MATCH, Ui.WRAP, 0, 10, 0, 0));
 
-        info = new TextView(this);
-        info.setTextSize(12);
-        info.setPadding(0, dp(4), 0, dp(4));
+        info = Ui.text(this, "", 12, Ui.sub(d), false);
+        c1.addView(info, Ui.lp(this, Ui.WRAP, Ui.WRAP, 0, 8, 0, 0));
+        root.addView(c1, Ui.lp(this, Ui.MATCH, Ui.WRAP, 12, 12, 12, 0));
 
+        // অগ্রগতি কার্ড
+        LinearLayout c2 = Ui.card(this, d);
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
+        bar.setProgressBackgroundTintList(
+                ColorStateList.valueOf(d ? 0xFF3A3155 : 0xFFE0D9F5));
+        c2.addView(bar, new LinearLayout.LayoutParams(Ui.MATCH, dp(8)));
+        status = Ui.text(this, "লিংক দিয়ে বাটন চাপো। লগইন লাগলে ওপরের 🔐 লগইন চাপো।",
+                14, Ui.text(d), false);
+        status.setPadding(0, dp(8), 0, 0);
+        c2.addView(status);
+        root.addView(c2, Ui.lp(this, Ui.MATCH, Ui.WRAP, 12, 12, 12, 0));
 
-        status = new TextView(this);
-        status.setText("লিংক দিয়ে বাটন চাপো");
-        status.setTextSize(15);
-        status.setPadding(0, dp(8), 0, dp(8));
-
+        // ব্রাউজার প্রিভিউ
         web = new WebView(this);
-        WebSettings ws = web.getSettings();
-        ws.setJavaScriptEnabled(true);
-        ws.setDomStorageEnabled(true);
+        Ui.setupWeb(web);
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                return !Ui.isWeb(r.getUrl());
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
+                CookieManager.getInstance().flush();
                 if (running && !scrolling) {
                     scrolling = true;
                     h.postDelayed(tick, 2500);
                 }
             }
         });
+        FrameLayout holder = new FrameLayout(this);
+        holder.setBackground(Ui.round(Ui.cardColor(d), 18, this));
+        holder.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+        holder.setClipToOutline(true);
+        holder.addView(web, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        LinearLayout.LayoutParams hp = Ui.lp(this, Ui.MATCH, 0, 12, 12, 12, 0);
+        hp.weight = 1f;
+        root.addView(holder, hp);
 
-        TextView foot = new TextView(this);
-        foot.setText("Created by Sadiya");
-        foot.setTextSize(12);
+        // ফুটার
+        TextView foot = Ui.text(this, "Created by Sadiya ♥", 12, Ui.sub(d), false);
         foot.setGravity(Gravity.CENTER);
-        foot.setPadding(0, dp(8), 0, 0);
-
-        root.addView(head);
-        root.addView(sub);
-        root.addView(row);
-        root.addView(startBtn);
-        root.addView(info);
-        root.addView(bar);
-        root.addView(status);
-        root.addView(web, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        foot.setPadding(0, dp(8), 0, dp(10));
         root.addView(foot);
         setContentView(root);
 
         pasteBtn.setOnClickListener(v -> paste());
         startBtn.setOnClickListener(v -> start());
+        loginPill.setOnClickListener(v -> openLogin());
+        setPill.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         handleIntent(getIntent());
     }
 
@@ -253,19 +277,9 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        MenuItem m = menu.add(0, 1, 0, "⚙ সেটিংস");
-        m.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
-        return true;
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(MenuItem item) {
-        if (item.getItemId() == 1) {
-            startActivity(new Intent(this, SettingsActivity.class));
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
+    protected void onPause() {
+        super.onPause();
+        CookieManager.getInstance().flush();
     }
 
     @Override
@@ -291,6 +305,16 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void openLogin() {
+        Matcher m = Pattern.compile("https?://\\S+").matcher(linkBox.getText().toString());
+        String link = m.find() ? m.group() : "";
+        String url = (link.isEmpty() || link.contains("pinterest.") || link.contains("pin.it"))
+                ? "https://www.pinterest.com/login/" : link;
+        Intent i = new Intent(this, LoginActivity.class);
+        i.putExtra("url", url);
+        startActivity(i);
+    }
+
     private void start() {
         Matcher m = Pattern.compile("https?://\\S+").matcher(linkBox.getText().toString());
         if (!m.find()) {
@@ -313,7 +337,7 @@ public class MainActivity extends Activity {
         ticks = 0;
         running = false;
         scrolling = false;
-        startBtn.setEnabled(false);
+        Ui.enable(startBtn, false);
         bar.setMax(target);
         bar.setProgress(0);
 
@@ -332,6 +356,11 @@ public class MainActivity extends Activity {
     private void startDownload() {
         running = false;
         final List<String> list = new ArrayList<>(found);
+        if (list.isEmpty()) {
+            status.setText("কোনো ছবি পাওয়া যায়নি। লগইন লাগলে ওপরের 🔐 লগইন চাপো, তারপর আবার চেষ্টা করো।");
+            Ui.enable(startBtn, true);
+            return;
+        }
         if (list.size() > target) {
             list.subList(target, list.size()).clear();
         }
@@ -341,16 +370,16 @@ public class MainActivity extends Activity {
             for (String u : list) {
                 i++;
                 if (saveImage(u, i)) ok++;
-                final int d = i, o = ok, total = list.size();
+                final int dn = i, o = ok, total = list.size();
                 runOnUiThread(() -> {
-                    bar.setProgress(d);
-                    status.setText("ডাউনলোড " + d + "/" + total + " (সফল " + o + ")");
+                    bar.setProgress(dn);
+                    status.setText("ডাউনলোড " + dn + "/" + total + " (সফল " + o + ")");
                 });
             }
             final int fo = ok;
             runOnUiThread(() -> {
                 status.setText("শেষ! " + fo + "টি ছবি সেভ হয়েছে: " + saveLabel(sp));
-                startBtn.setEnabled(true);
+                Ui.enable(startBtn, true);
             });
         }).start();
     }
@@ -360,7 +389,7 @@ public class MainActivity extends Activity {
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(cand).openConnection();
-                c.setRequestProperty("User-Agent", UA);
+                c.setRequestProperty("User-Agent", Ui.WEB_UA);
                 c.setRequestProperty("Referer", pageUrl);
                 c.setConnectTimeout(15000);
                 c.setReadTimeout(30000);
@@ -397,8 +426,8 @@ public class MainActivity extends Activity {
         int dot = path.lastIndexOf('.');
         String base = dot > 0 ? path.substring(0, dot) : path;
         if (base.length() > 60) base = base.substring(0, 60);
-        String sub = mime.substring(6);
-        String ext = sub.equals("jpeg") ? "jpg" : sub.replaceAll("[^a-z0-9]", "");
+        String subType = mime.substring(6);
+        String ext = subType.equals("jpeg") ? "jpg" : subType.replaceAll("[^a-z0-9]", "");
         if (ext.isEmpty()) ext = "jpg";
         return base + "." + ext;
     }
