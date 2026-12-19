@@ -1,14 +1,17 @@
 package com.pinsaver.app;
 
 import android.app.Activity;
+import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
-import android.text.InputType;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -33,15 +36,19 @@ import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
 
-    private EditText linkBox, countBox;
-    private Button startBtn;
-    private TextView status;
+    private SharedPreferences sp;
+    private int appliedTheme;
+
+    private EditText linkBox;
+    private Button startBtn, pasteBtn;
+    private TextView status, info;
     private ProgressBar bar;
     private WebView web;
     private final Handler h = new Handler(Looper.getMainLooper());
 
     private final LinkedHashSet<String> found = new LinkedHashSet<>();
-    private int target = 50, idle = 0, ticks = 0;
+    private int target = 50, idle = 0, ticks = 0, delay = 1200, quality = 0;
+    private String folder = "PinSaver";
     private boolean running = false, scrolling = false;
 
     private static final Pattern SIZE = Pattern.compile(
@@ -52,6 +59,16 @@ public class MainActivity extends Activity {
             + "o.push(i.currentSrc||i.src||'');"
             + "(i.srcset||'').split(',').forEach(function(s){o.push(s.trim().split(' ')[0]);});});"
             + "window.scrollBy(0,1800);return JSON.stringify(o);})()";
+
+    static int themeFor(int t) {
+        if (t == 1) return android.R.style.Theme_DeviceDefault_Light;
+        if (t == 2) return android.R.style.Theme_DeviceDefault;
+        return android.R.style.Theme_DeviceDefault_DayNight;
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density);
+    }
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -74,7 +91,7 @@ public class MainActivity extends Activity {
                 if (found.size() >= target || idle >= 10 || ticks > 150) {
                     startDownload();
                 } else {
-                    h.postDelayed(this, 1200);
+                    h.postDelayed(this, delay);
                 }
             });
         }
@@ -82,29 +99,50 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle b) {
+        sp = getSharedPreferences("pinsaver", MODE_PRIVATE);
+        appliedTheme = sp.getInt("theme", 0);
+        setTheme(themeFor(appliedTheme));
         super.onCreate(b);
+        setTitle("PinSaver");
 
+        int p = dp(16);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(24, 48, 24, 24);
+        root.setPadding(p, p, p, p);
+
+        TextView head = new TextView(this);
+        head.setText("Pinterest ছবি ডাউনলোডার");
+        head.setTextSize(20);
+        head.setPadding(0, 0, 0, dp(8));
 
         linkBox = new EditText(this);
-        linkBox.setHint("Pinterest Pin লিংক পেস্ট করো");
+        linkBox.setHint("Pinterest Pin লিংক");
         linkBox.setSingleLine(true);
 
-        countBox = new EditText(this);
-        countBox.setHint("কয়টি ছবি? (যেমন 50)");
-        countBox.setText("50");
-        countBox.setInputType(InputType.TYPE_CLASS_NUMBER);
+        pasteBtn = new Button(this);
+        pasteBtn.setText("পেস্ট");
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.addView(linkBox, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(pasteBtn, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
 
         startBtn = new Button(this);
         startBtn.setText("ছবি খুঁজে ডাউনলোড করো");
+
+        info = new TextView(this);
+        info.setTextSize(12);
+        info.setPadding(0, dp(4), 0, dp(4));
 
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
 
         status = new TextView(this);
         status.setText("লিংক দিয়ে বাটন চাপো");
-        status.setPadding(0, 12, 0, 12);
+        status.setTextSize(15);
+        status.setPadding(0, dp(8), 0, dp(8));
 
         web = new WebView(this);
         WebSettings ws = web.getSettings();
@@ -120,17 +158,49 @@ public class MainActivity extends Activity {
             }
         });
 
-        root.addView(linkBox);
-        root.addView(countBox);
+        root.addView(head);
+        root.addView(row);
         root.addView(startBtn);
+        root.addView(info);
         root.addView(bar);
         root.addView(status);
         root.addView(web, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
 
+        pasteBtn.setOnClickListener(v -> paste());
         startBtn.setOnClickListener(v -> start());
         handleIntent(getIntent());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (sp.getInt("theme", 0) != appliedTheme) {
+            recreate();
+            return;
+        }
+        String[] q = {"Original (সর্বোচ্চ)", "মাঝারি (736px)"};
+        int qi = Math.max(0, Math.min(sp.getInt("quality", 0), 1));
+        info.setText("ছবির সংখ্যা: " + sp.getInt("count", 50)
+                + "  |  মান: " + q[qi]
+                + "  |  ফোল্ডার: Pictures/" + sp.getString("folder", "PinSaver"));
+    }
+
+    @Override
+    public boolean onCreateOptionsMenu(Menu menu) {
+        MenuItem m = menu.add(0, 1, 0, "⚙ সেটিংস");
+        m.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == 1) {
+            startActivity(new Intent(this, SettingsActivity.class));
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
     }
 
     @Override
@@ -146,18 +216,28 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void paste() {
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip().getItemCount() > 0) {
+            CharSequence t = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+            linkBox.setText(t);
+        } else {
+            status.setText("ক্লিপবোর্ডে কিছু নেই");
+        }
+    }
+
     private void start() {
         Matcher m = Pattern.compile("https?://\\S+").matcher(linkBox.getText().toString());
         if (!m.find()) {
             status.setText("সঠিক লিংক দাও");
             return;
         }
-        try {
-            target = Integer.parseInt(countBox.getText().toString().trim());
-        } catch (Exception e) {
-            target = 50;
-        }
-        target = Math.max(1, Math.min(target, 300));
+        target = Math.max(1, Math.min(sp.getInt("count", 50), 300));
+        quality = sp.getInt("quality", 0);
+        int[] delays = {800, 1200, 2000};
+        delay = delays[Math.max(0, Math.min(sp.getInt("speed", 1), 2))];
+        folder = sp.getString("folder", "PinSaver");
+
         found.clear();
         idle = 0;
         ticks = 0;
@@ -190,14 +270,16 @@ public class MainActivity extends Activity {
             }
             final int fo = ok;
             runOnUiThread(() -> {
-                status.setText("শেষ! " + fo + "টি ছবি Pictures/PinSaver ফোল্ডারে সেভ হয়েছে");
+                status.setText("শেষ! " + fo + "টি ছবি Pictures/" + folder + " ফোল্ডারে সেভ হয়েছে");
                 startBtn.setEnabled(true);
             });
         }).start();
     }
 
     private boolean saveImage(String key) {
-        String[] bases = {"originals", "736x"};
+        String[] bases = (quality == 1)
+                ? new String[]{"736x"}
+                : new String[]{"originals", "736x"};
         for (String base : bases) {
             HttpURLConnection c = null;
             try {
@@ -218,7 +300,7 @@ public class MainActivity extends Activity {
                 ContentValues cv = new ContentValues();
                 cv.put(MediaStore.Images.Media.DISPLAY_NAME, name);
                 cv.put(MediaStore.Images.Media.MIME_TYPE, mime);
-                cv.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/PinSaver");
+                cv.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/" + folder);
                 Uri u = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
                 if (u == null) return false;
 
